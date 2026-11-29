@@ -82,7 +82,7 @@ export default function Home() {
             },
             "featureList": [
               "Buttons that do useful things",
-              "Prompt-shaped outputs like diaries, recipes, and notes",
+              "Ready-made outputs like diaries, recipes, and notes",
               "Voice transcription starter button",
               "Shareable button links",
               "Home screen install for iPhone and Android",

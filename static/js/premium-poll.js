@@ -24,10 +24,10 @@
         clearInterval(interval);
         localStorage.setItem("buttonspa-premium", "true");
         localStorage.setItem("buttonspa-premium-token", data.premiumToken);
-        if (h1) h1.textContent = "🎉 Premium Unlocked!";
+        if (h1) h1.textContent = "Premium unlocked.";
         if (p) {
           p.textContent =
-            "You now have unlimited AI transcriptions with the best models.";
+            "Unlimited runs active. Every button is wide open.";
         }
         if (spinner) spinner.style.display = "none";
         setTimeout(() => {
