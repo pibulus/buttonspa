@@ -2,6 +2,8 @@
 
 > **Make cute buttons that do real things.**
 
+![ButtonSpa tactile button design studio](screenshots/hero.png)
+
 ButtonSpa is a playful builder for buttons that do things: useful little
 workflows wrapped in buttons people actually want to tap. Today it starts with
 voice transcription, tactile effects, and PWA export. The wider shape is simple:
