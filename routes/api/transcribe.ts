@@ -9,7 +9,36 @@ import { isPremiumTokenValid } from "../../utils/payments/premiumStore.ts";
 // ===================================================================
 const FREE_DAILY_LIMIT = 20;
 const PREMIUM_DAILY_LIMIT = 500;
+const GLOBAL_FREE_DAILY_LIMIT = 200;
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
+const MAX_AUDIO_BASE64_CHARS = 15 * 1024 * 1024;
+const MAX_PROMPT_CHARS = 4000;
+const MAX_RATE_STORE_KEYS = 2000;
 const rateStore = new Map<string, { count: number; resetAt: number }>();
+
+const ALLOWED_ORIGINS = new Set([
+  "https://buttonspa.app",
+  "https://www.buttonspa.app",
+  "http://localhost:8000",
+  "http://127.0.0.1:8000",
+]);
+
+function getAllowedOrigin(req: Request): string | null {
+  const origin = (req.headers.get("origin") || "").trim();
+  if (origin && ALLOWED_ORIGINS.has(origin)) return origin;
+  return null;
+}
+
+function getClientIp(req: Request, remoteHost?: string): string {
+  const isLoopback = !remoteHost || remoteHost === "127.0.0.1" || remoteHost === "::1";
+  if (isLoopback) {
+    const cf = req.headers.get("cf-connecting-ip")?.trim();
+    if (cf) return cf;
+    const real = req.headers.get("x-real-ip")?.trim();
+    if (real) return real;
+  }
+  return remoteHost || "unknown";
+}
 
 function getRateLimitInfo(
   clientKey: string,
@@ -19,6 +48,15 @@ function getRateLimitInfo(
 
   // Reset if it's a new day
   if (!entry || now > entry.resetAt) {
+    if (rateStore.size >= MAX_RATE_STORE_KEYS) {
+      for (const [k, v] of rateStore) {
+        if (now > v.resetAt) rateStore.delete(k);
+      }
+      if (rateStore.size >= MAX_RATE_STORE_KEYS) {
+        const first = rateStore.keys().next().value;
+        if (first) rateStore.delete(first);
+      }
+    }
     const midnight = new Date();
     midnight.setHours(24, 0, 0, 0);
     const resetAt = midnight.getTime();
@@ -58,12 +96,18 @@ const DEFAULT_PREMIUM_MODEL = "google/gemini-3.5-flash";
 
 const UPSTREAM_TIMEOUT_MS = 60_000;
 
-function corsHeaders(): Record<string, string> {
-  return {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+function corsHeaders(origin?: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Vary": "Origin",
+    "Cache-Control": "no-store",
   };
+  if (origin) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+    headers["Access-Control-Allow-Headers"] = "Content-Type";
+  }
+  return headers;
 }
 
 // ===================================================================
@@ -127,11 +171,29 @@ function parseStructured<T>(
 // TRANSCRIBE ENDPOINT
 // ===================================================================
 export const handler: Handlers = {
-  OPTIONS() {
-    return new Response(null, { status: 204, headers: corsHeaders() });
+  OPTIONS(req) {
+    const origin = getAllowedOrigin(req);
+    if (!origin) return new Response("Forbidden", { status: 403 });
+    return new Response(null, { status: 204, headers: corsHeaders(origin) });
   },
   async POST(req, ctx) {
+    const allowedOrigin = getAllowedOrigin(req);
+    if (!allowedOrigin) {
+      return new Response(
+        JSON.stringify({ error: "Forbidden origin" }),
+        { status: 403, headers: corsHeaders(null) },
+      );
+    }
+    const headers = corsHeaders(allowedOrigin);
     try {
+      const contentLen = Number(req.headers.get("content-length") || "0");
+      if (Number.isFinite(contentLen) && contentLen > MAX_BODY_BYTES) {
+        return new Response(
+          JSON.stringify({ error: "Audio payload too large" }),
+          { status: 413, headers },
+        );
+      }
+
       const body = await req.json();
       const {
         audioBase64,
@@ -139,7 +201,6 @@ export const handler: Handlers = {
         model,
         prompt,
         format = "text",
-        sessionId = "anonymous",
         premiumToken,
         // hasPaid accepted for backward compat but ignored — tier is now
         // derived server-side from premiumToken (see isPremium below).
@@ -151,10 +212,22 @@ export const handler: Handlers = {
       const outputFormat: "text" | "list" | "sections" =
         format === "list" || format === "sections" ? format : "text";
 
-      if (!audioBase64) {
+      if (typeof audioBase64 !== "string" || !audioBase64) {
         return new Response(
           JSON.stringify({ error: "No audio data provided" }),
-          { status: 400, headers: corsHeaders() },
+          { status: 400, headers },
+        );
+      }
+      if (audioBase64.length > MAX_AUDIO_BASE64_CHARS) {
+        return new Response(
+          JSON.stringify({ error: "Audio payload too large" }),
+          { status: 413, headers },
+        );
+      }
+      if (prompt !== undefined && (typeof prompt !== "string" || prompt.length > MAX_PROMPT_CHARS)) {
+        return new Response(
+          JSON.stringify({ error: "Prompt too long" }),
+          { status: 400, headers },
         );
       }
 
@@ -163,8 +236,8 @@ export const handler: Handlers = {
         ? await isPremiumTokenValid(premiumToken)
         : false;
 
-      // Rate limiting — keyed on client IP, not a client-chosen sessionId
-      const clientKey = ctx.remoteAddr?.hostname || sessionId;
+      // Rate limiting — keyed on real client IP via Cloudflare/proxy header
+      const clientKey = getClientIp(req, ctx.remoteAddr?.hostname);
       const limit = isPremium ? PREMIUM_DAILY_LIMIT : FREE_DAILY_LIMIT;
       const usage = getRateLimitInfo(clientKey);
       const count = incrementRateLimit(clientKey);
@@ -178,8 +251,20 @@ export const handler: Handlers = {
             upgrade: !isPremium,
             resetAt: usage.resetAt,
           }),
-          { status: 429, headers: corsHeaders() },
+          { status: 429, headers },
         );
+      }
+
+      if (!isPremium) {
+        const globalCount = incrementRateLimit("__global_free__");
+        if (globalCount > GLOBAL_FREE_DAILY_LIMIT) {
+          return new Response(
+            JSON.stringify({
+              error: "Daily free transcription quota reached. Please try again tomorrow.",
+            }),
+            { status: 429, headers },
+          );
+        }
       }
 
       // Select model
@@ -214,7 +299,7 @@ export const handler: Handlers = {
       if (!apiKey) {
         return new Response(
           JSON.stringify({ error: "Server configuration error" }),
-          { status: 500, headers: corsHeaders() },
+          { status: 500, headers },
         );
       }
 
@@ -272,7 +357,7 @@ export const handler: Handlers = {
             JSON.stringify({
               error: "Transcription took too long — please try again.",
             }),
-            { status: 504, headers: corsHeaders() },
+            { status: 504, headers },
           );
         }
         throw fetchError;
@@ -289,7 +374,7 @@ export const handler: Handlers = {
             JSON.stringify({
               error: "Service temporarily unavailable. Please try again later.",
             }),
-            { status: 503, headers: corsHeaders() },
+            { status: 503, headers },
           );
         }
 
@@ -297,7 +382,7 @@ export const handler: Handlers = {
           JSON.stringify({
             error: `Transcription failed: ${response.status}`,
           }),
-          { status: 502, headers: corsHeaders() },
+          { status: 502, headers },
         );
       }
 
@@ -321,7 +406,7 @@ export const handler: Handlers = {
       if (!rawContent) {
         return new Response(
           JSON.stringify({ text: "", ...usagePayload }),
-          { headers: corsHeaders() },
+          { headers },
         );
       }
 
@@ -334,14 +419,14 @@ export const handler: Handlers = {
               items,
               ...usagePayload,
             }),
-            { headers: corsHeaders() },
+            { headers },
           );
         }
         // Model didn't honor the JSON instruction — degrade to plain text
         // rather than fail the request.
         return new Response(
           JSON.stringify({ text: rawContent, ...usagePayload }),
-          { headers: corsHeaders() },
+          { headers },
         );
       }
 
@@ -357,25 +442,25 @@ export const handler: Handlers = {
               sections,
               ...usagePayload,
             }),
-            { headers: corsHeaders() },
+            { headers },
           );
         }
         return new Response(
           JSON.stringify({ text: rawContent, ...usagePayload }),
-          { headers: corsHeaders() },
+          { headers },
         );
       }
 
       // outputFormat === "text" — today's behavior, untouched.
       return new Response(
         JSON.stringify({ text: rawContent, ...usagePayload }),
-        { headers: corsHeaders() },
+        { headers },
       );
     } catch (error) {
       console.error("Transcribe proxy error:", error);
       return new Response(
         JSON.stringify({ error: "Internal server error" }),
-        { status: 500, headers: corsHeaders() },
+        { status: 500, headers },
       );
     }
   },

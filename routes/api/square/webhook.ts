@@ -12,7 +12,15 @@ export const handler: Handlers = {
       return new Response("Webhook not configured", { status: 503 });
     }
 
+    const contentLen = Number(req.headers.get("content-length") || "0");
+    if (Number.isFinite(contentLen) && contentLen > 256 * 1024) {
+      return new Response("Payload too large", { status: 413 });
+    }
+
     const rawBody = await req.text();
+    if (rawBody.length > 256 * 1024) {
+      return new Response("Payload too large", { status: 413 });
+    }
     const signature = req.headers.get("x-square-hmacsha256-signature") || "";
 
     // Verify webhook authenticity
