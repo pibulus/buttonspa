@@ -29,8 +29,9 @@ export default function Home() {
           content={BRAND_OG_DESCRIPTION}
         />
         <meta property="og:type" content="website" />
-        <meta property="og:url" content="https://buttonspa.app" />
-        <meta property="og:image" content="/og-image.png" />
+        <meta property="og:url" content="https://buttonspa.app/" />
+        <meta property="og:image" content="https://buttonspa.app/og-image.png" />
+        <link rel="canonical" href="https://buttonspa.app/" />
 
         {/* Twitter Card */}
         <meta name="twitter:card" content="summary_large_image" />
@@ -42,7 +43,7 @@ export default function Home() {
           name="twitter:description"
           content={BRAND_OG_DESCRIPTION}
         />
-        <meta name="twitter:image" content="/og-image.png" />
+        <meta name="twitter:image" content="https://buttonspa.app/og-image.png" />
 
         {/* Fonts */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
