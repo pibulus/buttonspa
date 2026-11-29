@@ -4,24 +4,55 @@ export default function Error404() {
   return (
     <>
       <Head>
-        <title>404 - Page not found</title>
+        <title>Unwired button · ButtonSpa</title>
+        <meta name="robots" content="noindex" />
       </Head>
-      <div class="px-4 py-8 mx-auto bg-[#86efac]">
-        <div class="max-w-screen-md mx-auto flex flex-col items-center justify-center">
-          <img
-            class="my-6"
-            src="/logo.svg"
-            width="128"
-            height="128"
-            alt="ButtonSpa logo"
-          />
-          <h1 class="text-4xl font-bold">404 - Page not found</h1>
-          <p class="my-4">
-            The page you were looking for doesn't exist.
+      <a
+        href="#main-content"
+        class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-[#1e1714] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-[#fffef7]"
+      >
+        Skip to content
+      </a>
+      <main
+        id="main-content"
+        class="min-h-screen flex items-center justify-center px-5 py-10"
+        style={{ background: "#FFFBF6", color: "#1E1714" }}
+      >
+        <section
+          class="w-full max-w-md rounded-3xl border-[3px] border-[#1E1714] p-8 text-center"
+          style={{
+            background: "#FBF1E4",
+            boxShadow: "6px 6px 0px #1E1714",
+          }}
+        >
+          <p
+            class="text-xs font-black uppercase tracking-[0.18em] mb-3"
+            style={{ color: "#B81D5C" }}
+          >
+            404 · ButtonSpa
           </p>
-          <a href="/" class="underline">Go back home</a>
-        </div>
-      </div>
+          <h1 class="text-3xl sm:text-4xl font-black tracking-tight mb-3">
+            Unwired button.
+          </h1>
+          <p
+            class="text-base leading-relaxed mb-7"
+            style={{ color: "#4A3F3A" }}
+          >
+            Nothing hooked up to this switch. The workbench is one click back.
+          </p>
+          <a
+            href="/"
+            class="inline-flex items-center justify-center min-h-[48px] px-7 py-3 rounded-full border-[3px] border-[#1E1714] font-black text-base transition-transform hover:-translate-y-0.5 active:translate-y-0"
+            style={{
+              background: "#FFD966",
+              color: "#1E1714",
+              boxShadow: "4px 4px 0px #1E1714",
+            }}
+          >
+            Back to ButtonSpa
+          </a>
+        </section>
+      </main>
     </>
   );
 }

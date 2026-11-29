@@ -129,9 +129,12 @@ export default function SizeShapePanel({
             return (
               <div key={slider.id}>
                 <div class="flex justify-between mb-3">
-                  <span class="text-sm font-bold text-black/70">
+                  <label
+                    htmlFor={`slider-${slider.id}`}
+                    class="text-sm font-bold text-black/75"
+                  >
                     {slider.label}
-                  </span>
+                  </label>
                   <span class="text-sm font-bold text-black/90 tabular-nums">
                     {slider.id === "borderWidth"
                       ? `${value}px`
@@ -142,6 +145,7 @@ export default function SizeShapePanel({
                 </div>
                 <div class="relative">
                   <input
+                    id={`slider-${slider.id}`}
                     type="range"
                     min={slider.min}
                     max={slider.max}

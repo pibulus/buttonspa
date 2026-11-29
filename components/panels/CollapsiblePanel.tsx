@@ -133,14 +133,16 @@ export default function CollapsiblePanel({
                     playSound.primaryClick();
                     hapticService.buttonPress();
                   }}
+                  aria-pressed={toggleValue}
+                  aria-label={`${title} ${toggleValue ? "enabled" : "disabled"}`}
                   class="flex items-center gap-2 px-3 py-1.5 rounded-full border-2 border-black/80 font-black text-sm transition-all hover:scale-105 active:scale-95"
                   style={{
-                    background: toggleValue ? "#EA4C89" : "#F3E9DD",
-                    color: toggleValue ? "#FFFFFF" : "rgba(0,0,0,0.5)",
+                    background: toggleValue ? "#C2185B" : "#F3E9DD",
+                    color: toggleValue ? "#FFFFFF" : "rgba(0,0,0,0.75)",
                     boxShadow: "2px 2px 0px rgba(0,0,0,0.85)",
                   }}
                 >
-                  <span class="text-base">{toggleValue ? "🎙️" : "🔇"}</span>
+                  <span class="text-base" aria-hidden="true">{toggleValue ? "🎙️" : "🔇"}</span>
                   <span>{toggleValue ? "On" : "Off"}</span>
                 </button>
               )}

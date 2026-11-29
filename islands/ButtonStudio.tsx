@@ -642,7 +642,7 @@ export default function ButtonStudio() {
             >
               ButtonSpa<span
                 class="text-3xl sm:text-4xl lg:text-6xl align-baseline"
-                style={{ color: "#EA4C89" }}
+                style={{ color: "#C2185B" }}
               >
                 .app
               </span>
@@ -756,6 +756,7 @@ export default function ButtonStudio() {
               <div class="mt-4 flex gap-3">
                 <input
                   type="text"
+                  aria-label="Button label"
                   value={customization.value.content.value}
                   onInput={(e) => {
                     const newValue = (e.target as HTMLInputElement).value;
@@ -797,7 +798,7 @@ export default function ButtonStudio() {
 
               {!transcriptResult.value && (
                 <div class="mt-4 rounded-[22px] border-[3px] border-dashed border-black/25 bg-white/30 p-6 text-center">
-                  <p class="text-sm font-bold text-black/40">
+                  <p class="text-sm font-bold text-black/70">
                     Your output lands here.
                   </p>
                 </div>

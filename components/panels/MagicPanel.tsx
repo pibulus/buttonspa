@@ -83,7 +83,7 @@ export default function MagicPanel({
             class={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-black border-2 ${
               hasPaid
                 ? "bg-[#F4C0D5] border-black/80 text-black"
-                : "bg-[#F3E9DD] border-black/40 text-black/60"
+                : "bg-[#F3E9DD] border-black/40 text-black/75"
             }`}
           >
             {hasPaid ? "Supporter" : "Free"}
@@ -101,7 +101,7 @@ export default function MagicPanel({
               hapticService.buttonPress();
             }}
             onMouseEnter={() => playSound.hover()}
-            class="text-sm font-bold text-black/50 hover:text-black underline decoration-dotted underline-offset-4 transition-colors mb-1"
+            class="text-sm font-bold text-black/75 hover:text-black underline decoration-dotted underline-offset-4 transition-colors mb-1"
           >
             Want more? Chip in and go unlimited →
           </button>
@@ -111,9 +111,9 @@ export default function MagicPanel({
       {/* Custom Prompt */}
       {onCustomPromptChange && (
         <div>
-          <h4 class="text-lg font-black text-gray-900 mb-3">
+          <h2 class="text-lg font-black text-gray-900 mb-3">
             Output Style
-          </h4>
+          </h2>
           <div class="grid grid-cols-2 gap-2 mb-3">
             {outputPresets.map((preset) => (
               <button
@@ -132,6 +132,7 @@ export default function MagicPanel({
             ))}
           </div>
           <textarea
+            aria-label="Output style instructions"
             value={customPromptValue}
             onChange={(e) =>
               onCustomPromptChange((e.target as HTMLTextAreaElement).value)}
