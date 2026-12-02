@@ -2,8 +2,12 @@
 // HTML STANDALONE TEMPLATE - Self-contained button export
 // ===================================================================
 
-import { ButtonCustomization } from "../../../types/customization.ts";
-import { generateButtonStyles } from "../../../types/customization.ts";
+import {
+  ButtonCustomization,
+  generateButtonStyles,
+  resolveButtonAction,
+} from "../../../types/customization.ts";
+import { getActionModeTemplate } from "./action-modes.ts";
 
 const DEFAULT_OUTPUT_PROMPT =
   "Transcribe this audio file accurately and completely, removing any redundant 'ums,' 'likes, 'uhs', and similar filler words. Return only the cleaned-up transcription, with no additional text.";
@@ -33,30 +37,291 @@ export function generateStandaloneHTML(
     })
     .join("; ");
   const buttonId = `voice-button-${Date.now()}`;
-  const rawAppName = customization.content.label || "Action Button";
+  const resolvedAction = resolveButtonAction(customization);
+  const rawAppName = customization.content.value ||
+    customization.content.label || "Action Button";
   const appName = escapeHTML(rawAppName);
   const buttonStyleAttr = escapeAttribute(buttonStyles);
   const buttonContent = escapeHTML(
     customization.content.value || "Boop me!",
   );
   const outputPrompt = options.customPrompt?.trim() ||
+    resolvedAction.customPrompt?.trim() ||
     customization.api?.customPrompt?.trim() ||
     DEFAULT_OUTPUT_PROMPT;
   const outputPromptScript = jsonForScript(outputPrompt);
   const appNameScript = jsonForScript(rawAppName);
-  const outputFormat = customization.api?.format === "list" ||
-      customization.api?.format === "sections"
-    ? customization.api.format
+  const outputFormat = resolvedAction.format === "list" ||
+      resolvedAction.format === "sections"
+    ? resolvedAction.format
     : "text";
   const outputFormatScript = jsonForScript(outputFormat);
   // Stable per-button storage key so history survives reloads but doesn't
-  // collide across different buttons installed on the same device. Derived
-  // from the label (not buttonId, which is Date.now()-based and would mint
-  // a new bucket on every export/re-export of "the same" button).
-  const historyKey = `buttonspa-history-${simpleHash(rawAppName)}`;
+  // collide across different buttons installed on the same device.
+  const historyKey = `buttonspa-${resolvedAction.mode}-${
+    simpleHash(rawAppName)
+  }`;
   const historyKeyScript = jsonForScript(historyKey);
   const pageDescription =
     "A button app made with ButtonSpa. Open it, tap the button, and let it do useful work.";
+
+  if (resolvedAction.mode !== "voice") {
+    const modeParts = getActionModeTemplate({
+      buttonId,
+      appName: rawAppName,
+      historyKey,
+      action: resolvedAction,
+    });
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${appName} - ButtonSpa</title>
+    <meta name="description" content="${pageDescription}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="${appName} - ButtonSpa Tiny App">
+    <meta property="og:description" content="${pageDescription}">
+    <style>
+        ${getCustomCSS(customization)}
+        :root {
+            --space-1: 4px;
+            --space-2: 8px;
+            --space-3: 16px;
+            --space-4: 24px;
+            --space-5: 32px;
+            --card-radius: 22px;
+            --card-border: 3px solid #111215;
+            --card-shadow: 6px 6px 0 rgba(17, 18, 21, 0.82);
+            --ink: #111215;
+            --ink-soft: #4b5563;
+        }
+        html { height: 100%; }
+        body {
+            background:
+                radial-gradient(circle at 20% 20%, rgba(255, 105, 180, 0.18), transparent 28%),
+                radial-gradient(circle at 82% 18%, rgba(120, 210, 255, 0.20), transparent 30%),
+                #f7f0e2;
+            color: var(--ink);
+            min-height: 100vh;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            padding:
+                max(var(--space-5), env(safe-area-inset-top))
+                max(var(--space-4), env(safe-area-inset-right))
+                max(var(--space-5), env(safe-area-inset-bottom))
+                max(var(--space-4), env(safe-area-inset-left));
+            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            box-sizing: border-box;
+        }
+        *, *::before, *::after { box-sizing: inherit; }
+        .hidden { display: none !important; }
+        .buttonspa-shell {
+            width: 100%;
+            max-width: 460px;
+            margin: auto 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+        .buttonspa-title {
+            display: inline-block;
+            margin: 0 0 var(--space-4);
+            padding: 6px 16px;
+            color: var(--ink);
+            background: #fffaf2;
+            border: 2px solid var(--ink);
+            border-radius: 999px;
+            box-shadow: 3px 3px 0 rgba(17, 18, 21, 0.82);
+            font-size: clamp(18px, 5vw, 24px);
+            font-weight: 900;
+            letter-spacing: -0.01em;
+            line-height: 1.1;
+            transform: rotate(-1.5deg);
+        }
+        #${buttonId} { margin: 0 auto; }
+        .status {
+            margin-top: var(--space-4);
+            color: var(--ink-soft);
+            font-size: 14px;
+            font-weight: 700;
+        }
+        .output-card, .history-card {
+            width: 100%;
+            max-width: 460px;
+            margin: var(--space-4) auto 0;
+            border: var(--card-border);
+            border-radius: var(--card-radius);
+            background: #fffaf2;
+            box-shadow: var(--card-shadow);
+            overflow: hidden;
+            text-align: left;
+        }
+        .output-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 14px 16px;
+            border-bottom: 3px solid rgba(17, 18, 21, 0.18);
+            background: #ffe9c7;
+        }
+        .output-title { margin: 0; font-size: 18px; font-weight: 900; }
+        .output-subtitle { margin: 4px 0 0; color: rgba(17, 18, 21, 0.62); font-size: 13px; font-weight: 800; }
+        .output-pill {
+            flex-shrink: 0;
+            border: 2px solid rgba(17, 18, 21, 0.72);
+            border-radius: 999px;
+            background: white;
+            padding: 6px 10px;
+            font-size: 12px;
+            font-weight: 900;
+        }
+        .output-card.is-error .output-header { background: #fecaca; }
+        .output-error-text { margin: 0; padding: 16px; color: #991b1b; font-size: 14px; font-weight: 700; white-space: pre-wrap; }
+        .output-text {
+            width: 100%;
+            min-height: 120px;
+            max-height: 36vh;
+            resize: vertical;
+            border: 0;
+            background: #fffdf7;
+            color: #111827;
+            padding: 14px 16px;
+            font: 600 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+        .output-actions {
+            display: flex;
+            gap: 12px;
+            padding: 12px 14px;
+            border-top: 2px solid rgba(17, 18, 21, 0.1);
+            background: #fff9f2;
+        }
+        .secondary-action {
+            min-height: 44px;
+            border: 2px solid #111215;
+            border-radius: 12px;
+            padding: 10px 16px;
+            font-size: 14px;
+            font-weight: 900;
+            background: #111215;
+            color: white;
+            flex: 1;
+            cursor: pointer;
+        }
+        .history-toggle {
+            width: 100%;
+            min-height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 16px;
+            border: 0;
+            background: #ffd9ec;
+            color: #111215;
+            font-size: 16px;
+            font-weight: 900;
+            cursor: pointer;
+        }
+        .history-toggle-caret { transition: transform 160ms ease; }
+        .history-card.is-open .history-toggle-caret { transform: rotate(180deg); }
+        .history-body { display: none; padding: 12px 14px 16px; }
+        .history-card.is-open .history-body { display: block; }
+        .history-clear-row { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+        .history-clear {
+            min-height: 36px;
+            border: 2px solid #111215;
+            border-radius: 10px;
+            background: white;
+            color: #991b1b;
+            padding: 6px 10px;
+            font-size: 12px;
+            font-weight: 900;
+            cursor: pointer;
+        }
+        .history-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+        .history-entry {
+            border: 2px solid #111215;
+            border-radius: 14px;
+            background: #fffdf7;
+            box-shadow: 3px 3px 0 rgba(17, 18, 21, 0.5);
+            overflow: hidden;
+        }
+        .history-entry-main {
+            width: 100%;
+            display: block;
+            padding: 10px 12px;
+            border: 0;
+            background: transparent;
+            color: #111215;
+            text-align: left;
+            cursor: pointer;
+            font: inherit;
+        }
+        .history-entry-time { margin: 0 0 4px; color: #6b7280; font-size: 11px; font-weight: 900; text-transform: uppercase; }
+        .history-entry-preview { margin: 0; color: #374151; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .button-pressed { transform: scale(0.95) translateY(2px); transition: transform 0.1s ease-out; }
+        .button-released { transform: scale(1) translateY(0px); transition: transform 0.2s cubic-bezier(0.68, -0.55, 0.265, 1.55); }
+        .voice-button:disabled { opacity: 0.55; cursor: not-allowed; }
+        .attribution {
+            width: 100%;
+            max-width: 460px;
+            margin: var(--space-5) auto 0;
+            color: #9ca3af;
+            font-size: 12px;
+            font-weight: 600;
+            text-align: center;
+        }
+        .attribution a { color: #be185d; font-weight: 800; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.001ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.001ms !important;
+            }
+        }
+        ${modeParts.extraCSS}
+        ${options.showInstallGuide ? getInstallGuideCSS() : ""}
+    </style>
+</head>
+<body>
+    <main class="buttonspa-shell">
+        <h1 class="buttonspa-title">${appName}</h1>
+        <button
+            id="${buttonId}"
+            class="voice-button transition-all duration-200 ease-out touch-manipulation"
+            style="${buttonStyleAttr}"
+            aria-busy="false"
+            onmousedown="handleMouseDown()"
+            onmouseup="handleMouseUp()"
+            onmouseleave="handleMouseUp()"
+            ontouchstart="handleMouseDown()"
+            ontouchend="handleMouseUp()"
+            onclick="handleButtonClick()"
+        >
+            <span class="button-content">${buttonContent}</span>
+        </button>
+        <div id="status" class="status">${
+      escapeHTML(modeParts.initialStatus)
+    }</div>
+        ${modeParts.bodyMarkup}
+        ${
+      !options.customBranding
+        ? `<div class="attribution">Created with <a href="https://buttonspa.app">ButtonSpa</a></div>`
+        : ""
+    }
+    </main>
+    ${options.showInstallGuide ? getInstallGuideMarkup() : ""}
+    <script>
+        ${options.showInstallGuide ? getInstallGuideScript() : ""}
+        ${modeParts.script}
+    </script>
+</body>
+</html>`;
+  }
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -690,6 +955,27 @@ export function generateStandaloneHTML(
       : ""
   }
 
+        <!-- Off-site BYO key setup (only shown when opened outside buttonspa.app) -->
+        <section id="api-setup" class="output-card hidden">
+            <div class="output-header">
+                <div>
+                    <h3 class="output-title">Self-hosted voice setup</h3>
+                    <p class="output-subtitle">Saved only in this browser — never uploaded.</p>
+                </div>
+                <span class="output-pill">BYO Key</span>
+            </div>
+            <div style="padding:14px 16px;display:flex;gap:8px;">
+                <input
+                    id="byo-openrouter-key"
+                    type="password"
+                    placeholder="Paste OpenRouter API key (sk-or-...)"
+                    aria-label="OpenRouter API key"
+                    style="flex:1;min-width:0;min-height:44px;padding:8px 12px;border:2px solid #111215;border-radius:12px;background:#fff;font-family:ui-monospace,monospace;font-size:13px;"
+                />
+                <button type="button" onclick="saveByoKey()" class="secondary-action" style="flex:0 0 auto;padding:8px 14px;">Save</button>
+            </div>
+        </section>
+
         <!-- Output Display -->
         <div id="transcript" class="output-card hidden">
             <div class="output-header">
@@ -761,8 +1047,35 @@ export function generateStandaloneHTML(
         let currentTranscript = '';
         let currentResult = null; // last rendered result: { text, items, sections, format }
         const outputPrompt = ${outputPromptScript};
-        const TRANSCRIBE_URL = "https://buttonspa.app/api/transcribe";
+        const SAME_ORIGIN_ALLOWED =
+            window.location.origin === "https://buttonspa.app" ||
+            window.location.origin === "https://www.buttonspa.app" ||
+            window.location.origin === "http://localhost:8000" ||
+            window.location.origin === "http://127.0.0.1:8000";
+        const TRANSCRIBE_URL = SAME_ORIGIN_ALLOWED
+            ? (window.location.origin + "/api/transcribe")
+            : "https://openrouter.ai/api/v1/chat/completions";
+        const BYO_KEY_STORAGE = "buttonspa-openrouter-key";
         const TRANSCRIBE_TIMEOUT_MS = 30000;
+
+        function getByoKey() {
+            try { return localStorage.getItem(BYO_KEY_STORAGE) || ""; } catch { return ""; }
+        }
+        function syncByoKeyUI() {
+            const card = document.getElementById("api-setup");
+            if (!card) return;
+            const needsKey = !SAME_ORIGIN_ALLOWED && !getByoKey();
+            card.classList.toggle("hidden", !needsKey);
+        }
+        function saveByoKey() {
+            const input = document.getElementById("byo-openrouter-key");
+            const val = (input?.value || "").trim();
+            if (!val) return;
+            try { localStorage.setItem(BYO_KEY_STORAGE, val); } catch {}
+            if (input) input.value = "";
+            syncByoKeyUI();
+            status.textContent = "Key saved locally — tap to talk";
+        }
 
         ${
     options.autoStopOnSilence
@@ -1116,24 +1429,65 @@ export function generateStandaloneHTML(
                 // Convert audio to base64
                 const base64Audio = await blobToBase64(audioBlob);
 
-                // Call ButtonSpa's transcription proxy
-                const response = await fetch(TRANSCRIBE_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        audioBase64: base64Audio,
-                        mimeType: audioBlob.type,
-                        prompt: outputPrompt,
-                        format: outputFormat,
-                        sessionId: 'export-' + Date.now(),
-                        hasPaid: false,
-                    }),
-                    signal: timeoutController.signal,
-                });
+                let response;
+                if (SAME_ORIGIN_ALLOWED) {
+                    const premiumToken = (() => {
+                        try { return localStorage.getItem('buttonspa-premium-token') || undefined; } catch { return undefined; }
+                    })();
+                    response = await fetch(TRANSCRIBE_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            audioBase64: base64Audio,
+                            mimeType: audioBlob.type,
+                            prompt: outputPrompt,
+                            format: outputFormat,
+                            sessionId: 'export-' + Date.now(),
+                            premiumToken,
+                        }),
+                        signal: timeoutController.signal,
+                    });
+                } else {
+                    const byoKey = getByoKey();
+                    if (!byoKey) {
+                        clearTimeout(timeoutId);
+                        syncByoKeyUI();
+                        showOutputError('Add an OpenRouter API key above to transcribe off-site (or use the hosted buttonspa.app/b/ link for zero-key voice).');
+                        return;
+                    }
+                    response = await fetch(TRANSCRIBE_URL, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': 'Bearer ' + byoKey,
+                        },
+                        body: JSON.stringify({
+                            model: 'google/gemini-2.5-flash-lite',
+                            messages: [{
+                                role: 'user',
+                                content: [
+                                    { type: 'text', text: outputPrompt },
+                                    {
+                                        type: 'input_audio',
+                                        input_audio: {
+                                            data: base64Audio,
+                                            format: (audioBlob.type || '').includes('wav') ? 'wav' : 'webm',
+                                        },
+                                    },
+                                ],
+                            }],
+                            max_tokens: 2048,
+                        }),
+                        signal: timeoutController.signal,
+                    });
+                }
                 clearTimeout(timeoutId);
 
                 if (response.ok) {
-                    const result = await response.json();
+                    const raw = await response.json();
+                    const result = SAME_ORIGIN_ALLOWED
+                        ? raw
+                        : { text: raw.choices?.[0]?.message?.content?.trim() || '' };
 
                     if (result.text || (result.items && result.items.length) || (result.sections && result.sections.length)) {
                         handleResult({
@@ -1560,8 +1914,9 @@ export function generateStandaloneHTML(
         ${
     options.includeAI !== false
       ? `
-        // Cold load: render any history saved from previous sessions so a
-        // diary entry recorded yesterday is still there today.
+        // Cold load: render any history saved from previous sessions and check
+        // whether an off-site BYO OpenRouter key is needed.
+        syncByoKeyUI();
         renderHistoryList();
         `
       : ""

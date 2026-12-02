@@ -17,6 +17,7 @@ import {
 } from "../types/core.ts";
 import { OutputPlugin, TranscriptionPlugin } from "../types/plugins.ts";
 import {
+  ButtonActionMode,
   ButtonCustomization,
   defaultCustomization,
 } from "../types/customization.ts";
@@ -39,9 +40,11 @@ interface VoiceButtonProps {
   // New customization system (primary)
   customization?: ButtonCustomization;
 
-  // Voice activation toggle
+  // Voice / live-action activation toggle
   voiceEnabled?: boolean;
   onVoiceToggle?: (enabled: boolean) => void;
+  actionMode?: ButtonActionMode;
+  onActionClick?: () => void | Promise<void>;
 
   // Core functionality
   transcriptionPlugin?: TranscriptionPlugin;
@@ -115,6 +118,8 @@ export default function VoiceButton({
   customization = defaultCustomization,
   voiceEnabled = false,
   onVoiceToggle: _onVoiceToggle,
+  actionMode = "voice",
+  onActionClick,
   hasPaid = false,
   sessionId = "",
   customPrompt = "",
@@ -452,9 +457,14 @@ export default function VoiceButton({
     // Play sound in parallel - don't await to preserve iOS user gesture chain
     playClickSound();
 
-    // Check if voice is enabled before doing API calls
+    // Check if live testing is enabled before running action
     if (!voiceEnabled) {
-      // Design mode - no recording, just visual feedback
+      // Design mode - no action, just visual/audio feedback
+      return;
+    }
+
+    if (actionMode !== "voice") {
+      void onActionClick?.();
       return;
     }
 

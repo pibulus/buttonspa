@@ -18,6 +18,10 @@ interface CollapsiblePanelProps {
   toggleValue?: boolean;
   onToggleChange?: (value: boolean) => void;
   toggleLabel?: string;
+  toggleOnText?: string;
+  toggleOffText?: string;
+  toggleOnIcon?: string;
+  toggleOffIcon?: string;
 }
 
 // 🎨 Clean three-wrapper pattern for perfect rendering
@@ -36,7 +40,11 @@ export default function CollapsiblePanel({
   showToggle = false,
   toggleValue = false,
   onToggleChange,
-  toggleLabel: _toggleLabel = "Enable",
+  toggleLabel = "Test",
+  toggleOnText = "Live",
+  toggleOffText = "Design",
+  toggleOnIcon = "🎙️",
+  toggleOffIcon = "🎨",
 }: CollapsiblePanelProps) {
   // Lo-fi rainbow palette - lighter, softer colors for better visibility
   const getPanelColor = (colorKey: string) => {
@@ -134,7 +142,9 @@ export default function CollapsiblePanel({
                     hapticService.buttonPress();
                   }}
                   aria-pressed={toggleValue}
-                  aria-label={`${title} ${toggleValue ? "enabled" : "disabled"}`}
+                  aria-label={`${toggleLabel} ${
+                    toggleValue ? "enabled" : "disabled"
+                  }`}
                   class="flex items-center gap-2 px-3 py-1.5 rounded-full border-2 border-black/80 font-black text-sm transition-all hover:scale-105 active:scale-95"
                   style={{
                     background: toggleValue ? "#C2185B" : "#F3E9DD",
@@ -142,8 +152,10 @@ export default function CollapsiblePanel({
                     boxShadow: "2px 2px 0px rgba(0,0,0,0.85)",
                   }}
                 >
-                  <span class="text-base" aria-hidden="true">{toggleValue ? "🎙️" : "🔇"}</span>
-                  <span>{toggleValue ? "On" : "Off"}</span>
+                  <span class="text-base" aria-hidden="true">
+                    {toggleValue ? toggleOnIcon : toggleOffIcon}
+                  </span>
+                  <span>{toggleValue ? toggleOnText : toggleOffText}</span>
                 </button>
               )}
               <span

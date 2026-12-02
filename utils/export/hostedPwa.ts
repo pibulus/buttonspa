@@ -1,6 +1,9 @@
 import {
+  ButtonActionConfig,
   ButtonCustomization,
   defaultCustomization,
+  sanitizeActionLinkUrl,
+  sanitizeWebhookUrl,
 } from "../../types/customization.ts";
 import { ButtonExporter } from "./ButtonExporter.ts";
 import { decodeHostedButtonConfig as decodeRawHostedConfig } from "./hostedConfigCodec.ts";
@@ -32,9 +35,11 @@ export function createHostedButtonExporter(id: string): {
   return {
     customization,
     exporter: new ButtonExporter(customization, {
-      customPrompt: customization.api?.customPrompt,
+      customPrompt: customization.action?.customPrompt ||
+        customization.api?.customPrompt,
     }),
-    appName: customization.content.label || "Action Button",
+    appName: customization.content.value || customization.content.label ||
+      "Action Button",
   };
 }
 
@@ -95,14 +100,67 @@ function sanitizeHostedCustomization(
   customization: ButtonCustomization,
 ): ButtonCustomization {
   const customPrompt = sanitizeText(
-    customization.api?.customPrompt || "",
+    customization.action?.customPrompt || customization.api?.customPrompt || "",
     2000,
   );
   // Only allow the known output-format enum through from an untrusted URL.
-  const rawFormat = customization.api?.format;
+  const rawFormat = customization.action?.format ?? customization.api?.format;
   const format = rawFormat === "list" || rawFormat === "sections"
     ? rawFormat
     : "text";
+
+  const rawMode = customization.action?.mode;
+  const mode = enumValue(
+    rawMode,
+    ["voice", "webhook", "log", "link"] as const,
+    "voice",
+  );
+
+  const sanitizedAction: ButtonActionConfig = (() => {
+    switch (mode) {
+      case "webhook":
+        return {
+          mode: "webhook",
+          webhookUrl: sanitizeWebhookUrl(customization.action?.webhookUrl),
+          webhookMethod: enumValue(
+            customization.action?.webhookMethod,
+            ["POST", "GET"] as const,
+            "POST",
+          ),
+          webhookInput: enumValue(
+            customization.action?.webhookInput,
+            ["none", "note"] as const,
+            "none",
+          ),
+          webhookPayload: sanitizeMultilineText(
+            customization.action?.webhookPayload || "",
+            1000,
+          ),
+          webhookNeedsAuth: Boolean(customization.action?.webhookNeedsAuth),
+          webhookNoCors: Boolean(customization.action?.webhookNoCors),
+        };
+      case "log":
+        return {
+          mode: "log",
+          logUnit: sanitizeText(customization.action?.logUnit || "tap", 40) ||
+            "tap",
+          logWithNote: Boolean(customization.action?.logWithNote),
+        };
+      case "link":
+        return {
+          mode: "link",
+          linkUrl: sanitizeActionLinkUrl(customization.action?.linkUrl),
+          linkNewTab: customization.action?.linkNewTab !== false,
+        };
+      case "voice":
+      default:
+        return {
+          mode: "voice",
+          customPrompt,
+          format,
+        };
+    }
+  })();
 
   return {
     ...customization,
@@ -256,8 +314,24 @@ function sanitizeHostedCustomization(
       ),
       keepSize: Boolean(customization.recording.keepSize),
     },
-    api: customPrompt ? { customPrompt, format } : undefined,
+    action: sanitizedAction,
+    api: mode === "voice" && customPrompt
+      ? { customPrompt, format }
+      : undefined,
   };
+}
+
+function sanitizeMultilineText(value: string, maxLength: number): string {
+  return String(value || "")
+    .split("")
+    .map((char) => {
+      const code = char.charCodeAt(0);
+      if (code === 10 || code === 9) return char;
+      return code < 32 || code === 127 ? " " : char;
+    })
+    .join("")
+    .trim()
+    .slice(0, maxLength);
 }
 
 function sanitizeText(value: string, maxLength: number): string {

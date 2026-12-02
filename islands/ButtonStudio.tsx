@@ -5,9 +5,13 @@ import MiniButtonPreview from "../components/MiniButtonPreview.tsx";
 import AudioSettings from "../components/AudioSettings.tsx";
 import KeyboardShortcutsModal from "../components/KeyboardShortcutsModal.tsx";
 import {
+  ButtonActionConfig,
   ButtonCustomization,
   ButtonTheme,
   defaultCustomization,
+  resolveButtonAction,
+  sanitizeActionLinkUrl,
+  sanitizeWebhookUrl,
 } from "../types/customization.ts";
 import { hapticService } from "../utils/audio/hapticService.ts";
 import { playSound } from "../utils/audio/soundMapping.ts";
@@ -57,8 +61,12 @@ const customization = signal<ButtonCustomization>(defaultCustomization);
 const transcriptResult = signal<string>("");
 const resultCopied = signal<boolean>(false);
 const showKeyboardModal = signal<boolean>(false);
-const customPrompt = signal<string>("");
-const customFormat = signal<"text" | "list" | "sections">("text");
+const stageNoteInput = signal<string>("");
+const studioAuthToken = signal<string>("");
+const studioActionBusy = signal<boolean>(false);
+const studioLogEntries = signal<
+  Array<{ id: string; timestamp: number; note: string }>
+>([]);
 const hasPaid = signal<boolean>(
   typeof localStorage !== "undefined"
     ? localStorage.getItem("buttonspa-premium") === "true"
@@ -531,6 +539,170 @@ export default function ButtonStudio() {
     customization.value = newCustomization;
   };
 
+  const activeAction = resolveButtonAction(customization.value);
+
+  const handleActionChange = (nextAction: ButtonActionConfig) => {
+    customization.value = {
+      ...customization.value,
+      action: nextAction,
+      api: nextAction.mode === "voice" && nextAction.customPrompt?.trim()
+        ? {
+          customPrompt: nextAction.customPrompt.trim(),
+          format: nextAction.format || "text",
+        }
+        : undefined,
+    };
+  };
+
+  const handleSuggestLabel = (label: string) => {
+    const current = (customization.value.content.value || "").trim();
+    if (!current || current === "Boop me!") {
+      customization.value = {
+        ...customization.value,
+        content: {
+          ...customization.value.content,
+          value: label,
+          label,
+        },
+      };
+    }
+  };
+
+  const runStageAction = async () => {
+    if (studioActionBusy.value) return;
+    const action = resolveButtonAction(customization.value);
+    const label = customization.value.content.value || "Button";
+
+    if (action.mode === "log") {
+      const note = stageNoteInput.value.trim();
+      const entry = {
+        id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: Date.now(),
+        note,
+      };
+      studioLogEntries.value = [entry, ...studioLogEntries.value].slice(0, 50);
+      stageNoteInput.value = "";
+      playSound.success();
+      hapticService.buttonSuccess();
+      const unit = action.logUnit?.trim() || "tap";
+      toast.success(`Logged ${unit} (#${studioLogEntries.value.length})`);
+      return;
+    }
+
+    if (action.mode === "link") {
+      const safeUrl = sanitizeActionLinkUrl(action.linkUrl);
+      if (!safeUrl) {
+        toast.error("Add a valid destination URL in Action first.");
+        playSound.error();
+        return;
+      }
+      playSound.success();
+      hapticService.buttonSuccess();
+      const isWeb = safeUrl.startsWith("http://") ||
+        safeUrl.startsWith("https://");
+      if (isWeb && action.linkNewTab !== false) {
+        globalThis.open(safeUrl, "_blank", "noopener,noreferrer");
+      } else {
+        globalThis.location.assign(safeUrl);
+      }
+      transcriptResult.value = `Launched → ${safeUrl}`;
+      resultCopied.value = false;
+      return;
+    }
+
+    if (action.mode === "webhook") {
+      const safeUrl = sanitizeWebhookUrl(action.webhookUrl);
+      if (!safeUrl) {
+        toast.error("Add a valid http(s) webhook URL in Action first.");
+        playSound.error();
+        return;
+      }
+
+      studioActionBusy.value = true;
+      try {
+        const method = action.webhookMethod === "GET" ? "GET" : "POST";
+        const note = stageNoteInput.value.trim();
+        const timestamp = new Date().toISOString();
+        const rawTemplate = action.webhookPayload?.trim() || "";
+        const interpolate = (tpl: string) =>
+          tpl
+            .replaceAll("{{note}}", note)
+            .replaceAll("{{timestamp}}", timestamp)
+            .replaceAll("{{label}}", label);
+
+        const headers: Record<string, string> = {};
+        if (action.webhookNeedsAuth && studioAuthToken.value.trim()) {
+          headers["Authorization"] = `Bearer ${studioAuthToken.value.trim()}`;
+        }
+
+        let body: string | undefined;
+        let targetUrl = safeUrl;
+        if (method === "POST") {
+          const filled = rawTemplate
+            ? interpolate(rawTemplate)
+            : JSON.stringify({
+              event: "button_tap",
+              label,
+              ...(note ? { note } : {}),
+              timestamp,
+            });
+          body = filled;
+          if (!action.webhookNoCors) {
+            const trimmed = filled.trim();
+            const looksJson = (trimmed.startsWith("{") &&
+              trimmed.endsWith("}")) ||
+              (trimmed.startsWith("[") && trimmed.endsWith("]"));
+            headers["Content-Type"] = looksJson
+              ? "application/json"
+              : "text/plain; charset=utf-8";
+          }
+        } else if (note) {
+          const u = new URL(safeUrl);
+          u.searchParams.set("note", note);
+          targetUrl = u.toString();
+        }
+
+        const res = await fetch(targetUrl, {
+          method,
+          headers: action.webhookNoCors ? undefined : headers,
+          body,
+          mode: action.webhookNoCors ? "no-cors" : "cors",
+        });
+
+        stageNoteInput.value = "";
+        if (action.webhookNoCors || res.type === "opaque") {
+          transcriptResult.value =
+            `Sent (${method} fire-and-forget)\n${targetUrl}\n${timestamp}`;
+          toast.success("Webhook fired");
+          playSound.success();
+          hapticService.buttonSuccess();
+        } else {
+          const text = (await res.text()).slice(0, 1500);
+          transcriptResult.value = `HTTP ${res.status} ${res.statusText}\n${
+            text || "(empty response)"
+          }`;
+          if (res.ok) {
+            toast.success(`Webhook OK (${res.status})`);
+            playSound.success();
+            hapticService.buttonSuccess();
+          } else {
+            toast.error(`Webhook returned ${res.status}`);
+            playSound.error();
+          }
+        }
+        resultCopied.value = false;
+      } catch (err) {
+        const msg = (err as Error).message || "Network or CORS error";
+        transcriptResult.value =
+          `Request blocked or failed: ${msg}\n\nTip: If this endpoint doesn't send CORS headers, enable "Fire & forget (skip CORS)" in Action.`;
+        toast.error("Webhook request failed");
+        playSound.error();
+      } finally {
+        studioActionBusy.value = false;
+      }
+    }
+  };
+
   const updateAppearance = (
     key: keyof ButtonCustomization["appearance"],
     value: number | string,
@@ -687,7 +859,11 @@ export default function ButtonStudio() {
                 voiceEnabled.value = value;
                 playSound.primaryClick();
               }}
-              toggleLabel="Voice"
+              toggleLabel="Live button test"
+              toggleOnText="Live"
+              toggleOffText="Design"
+              toggleOnIcon={activeAction.mode === "voice" ? "🎙️" : "⚡"}
+              toggleOffIcon="🎨"
             >
               <div class="rounded-3xl border-[3px] border-black/80 p-8 bg-gradient-to-b from-white/60 to-white/20 min-h-[260px] flex items-center justify-center relative">
                 <div style={{ width: "240px" }}>
@@ -697,7 +873,9 @@ export default function ButtonStudio() {
                     sessionId={sessionId}
                     onCustomizationChange={handleCustomizationChange}
                     voiceEnabled={voiceEnabled.value}
-                    customPrompt={customPrompt.value}
+                    actionMode={activeAction.mode}
+                    onActionClick={runStageAction}
+                    customPrompt={activeAction.customPrompt || ""}
                     showWaveform={false}
                     onComplete={(result) => {
                       transcriptResult.value = result.text;
@@ -765,6 +943,7 @@ export default function ButtonStudio() {
                       content: {
                         ...customization.value.content,
                         value: newValue,
+                        label: newValue.trim() || "Action Button",
                       },
                     });
                   }}
@@ -786,6 +965,7 @@ export default function ButtonStudio() {
                       content: {
                         ...customization.value.content,
                         value: "Boop me!",
+                        label: "Boop me!",
                       },
                     });
                     playSound.primaryClick();
@@ -796,15 +976,127 @@ export default function ButtonStudio() {
                 </button>
               </div>
 
-              {!transcriptResult.value && (
-                <div class="mt-4 rounded-[22px] border-[3px] border-dashed border-black/25 bg-white/30 p-6 text-center">
+              {/* Optional note / test-token inputs for Webhook & Log modes */}
+              {((activeAction.mode === "webhook" &&
+                activeAction.webhookInput === "note") ||
+                (activeAction.mode === "log" && activeAction.logWithNote)) && (
+                <div class="mt-3">
+                  <input
+                    type="text"
+                    aria-label="Quick note to send with tap"
+                    value={stageNoteInput.value}
+                    onInput={(e) => {
+                      stageNoteInput.value =
+                        (e.target as HTMLInputElement).value;
+                    }}
+                    placeholder={activeAction.mode === "webhook"
+                      ? "Optional note ({{note}}) before tapping..."
+                      : "Optional note for this log tap..."}
+                    class="w-full rounded-2xl border-2 border-black/75 px-4 py-2.5 bg-white font-medium text-sm focus:outline-none focus:ring-4 focus:ring-amber-200"
+                  />
+                </div>
+              )}
+
+              {activeAction.mode === "webhook" &&
+                activeAction.webhookNeedsAuth && (
+                <div class="mt-3">
+                  <input
+                    type="password"
+                    aria-label="Studio test Bearer token (not exported)"
+                    value={studioAuthToken.value}
+                    onInput={(e) => {
+                      studioAuthToken.value =
+                        (e.target as HTMLInputElement).value;
+                    }}
+                    placeholder="Test Bearer token (studio only — never exported)"
+                    class="w-full rounded-2xl border-2 border-black/50 px-4 py-2 bg-white/85 font-mono text-xs focus:outline-none focus:ring-4 focus:ring-pink-200"
+                  />
+                </div>
+              )}
+
+              {/* Live Log preview card for Log mode */}
+              {activeAction.mode === "log" && (
+                <div class="mt-4 rounded-[22px] border-[3px] border-black/80 bg-white overflow-hidden">
+                  <div class="flex items-center justify-between gap-3 px-4 py-3 bg-[#D8F0A6] border-b-[3px] border-black/20">
+                    <h3 class="text-base font-black text-black">
+                      Today: {studioLogEntries.value.length}{" "}
+                      {activeAction.logUnit || "tap"}
+                      {studioLogEntries.value.length === 1 ? "" : "s"}
+                    </h3>
+                    {studioLogEntries.value.length > 0 && (
+                      <div class="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            studioLogEntries.value = studioLogEntries.value
+                              .slice(1);
+                            playSound.secondaryClick();
+                          }}
+                          class="rounded-full border-2 border-black/70 bg-white px-2.5 py-0.5 text-xs font-black hover:bg-amber-50"
+                        >
+                          Undo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            studioLogEntries.value = [];
+                            playSound.secondaryClick();
+                          }}
+                          class="rounded-full border-2 border-black/70 bg-white px-2.5 py-0.5 text-xs font-black text-rose-800 hover:bg-rose-50"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div class="p-4 bg-[#FFFDF7]">
+                    {studioLogEntries.value.length === 0
+                      ? (
+                        <p class="text-sm font-bold text-black/60 text-center">
+                          Tap the button above to test logging.
+                        </p>
+                      )
+                      : (
+                        <ul class="space-y-1.5 max-h-40 overflow-y-auto text-sm">
+                          {studioLogEntries.value.slice(0, 8).map((entry) => (
+                            <li
+                              key={entry.id}
+                              class="flex items-center justify-between gap-2 border-b border-dashed border-black/15 pb-1 last:border-0"
+                            >
+                              <span class="font-bold text-black/85 truncate">
+                                {entry.note || (activeAction.logUnit || "tap")}
+                              </span>
+                              <span class="shrink-0 font-mono text-xs text-black/55">
+                                {new Date(entry.timestamp).toLocaleTimeString(
+                                  [],
+                                  {
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                    second: "2-digit",
+                                  },
+                                )}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                  </div>
+                </div>
+              )}
+
+              {activeAction.mode !== "log" && !transcriptResult.value && (
+                <div class="mt-4 rounded-[22px] border-[3px] border-dashed border-black/25 bg-white/30 p-5 text-center">
                   <p class="text-sm font-bold text-black/70">
-                    Your output lands here.
+                    {activeAction.mode === "voice"
+                      ? "Tap to record — output lands here."
+                      : activeAction.mode === "webhook"
+                      ? "Tap to test-fire webhook — response lands here."
+                      : "Tap to test-launch your link or shortcut."}
                   </p>
                 </div>
               )}
 
-              {transcriptResult.value && (
+              {activeAction.mode !== "log" && transcriptResult.value && (
                 <div class="mt-4 rounded-[22px] border-[3px] border-black/80 bg-white overflow-hidden">
                   <div class="flex items-center justify-between gap-3 px-4 py-3 bg-[#D8F0A6] border-b-[3px] border-black/20">
                     <div>
@@ -906,6 +1198,9 @@ export default function ButtonStudio() {
               index={1}
             >
               <MagicPanel
+                action={activeAction}
+                onActionChange={handleActionChange}
+                onSuggestLabel={handleSuggestLabel}
                 hasPaid={hasPaid.value}
                 onUnlockPremium={async () => {
                   try {
@@ -917,20 +1212,16 @@ export default function ButtonStudio() {
                       globalThis.location.assign(checkoutUrl);
                       return;
                     }
-                  } catch { /* fall through to dev mode */ }
-                  // Dev mode: toggle premium directly
-                  hasPaid.value = true;
-                  if (typeof localStorage !== "undefined") {
-                    localStorage.setItem("buttonspa-premium", "true");
+                    const errData = await res.json().catch(() => ({}));
+                    toast.info(
+                      errData.error ||
+                        "Supporter upgrades open soon — enjoy 20 free runs a day for now.",
+                    );
+                  } catch {
+                    toast.error(
+                      "Could not reach checkout — try again in a moment.",
+                    );
                   }
-                  toast.success(
-                    "You're a supporter now — thanks! 🎸 (dev mode)",
-                  );
-                }}
-                customPromptValue={customPrompt.value}
-                onCustomPromptChange={(newPrompt, newFormat) => {
-                  customPrompt.value = newPrompt;
-                  if (newFormat) customFormat.value = newFormat;
                 }}
               />
             </CollapsiblePanel>
@@ -1002,11 +1293,7 @@ export default function ButtonStudio() {
               onToggle={togglePanel}
               index={2}
             >
-              <ShipPanel
-                customization={customization.value}
-                customPromptValue={customPrompt.value}
-                customFormatValue={customFormat.value}
-              />
+              <ShipPanel customization={customization.value} />
             </CollapsiblePanel>
           </aside>
         </div>

@@ -30,7 +30,8 @@ function getAllowedOrigin(req: Request): string | null {
 }
 
 function getClientIp(req: Request, remoteHost?: string): string {
-  const isLoopback = !remoteHost || remoteHost === "127.0.0.1" || remoteHost === "::1";
+  const isLoopback = !remoteHost || remoteHost === "127.0.0.1" ||
+    remoteHost === "::1";
   if (isLoopback) {
     const cf = req.headers.get("cf-connecting-ip")?.trim();
     if (cf) return cf;
@@ -84,15 +85,14 @@ const FREE_MODELS = [
 ];
 
 const PREMIUM_MODELS = [
-  "google/gemini-3.5-flash",
   "google/gemini-2.5-flash",
   "google/gemini-2.5-pro",
-  "google/gemini-3.1-pro-preview",
+  "google/gemini-2.5-flash-lite",
   "mistralai/voxtral-small-24b-2507",
 ];
 
 const DEFAULT_FREE_MODEL = "google/gemini-2.5-flash-lite";
-const DEFAULT_PREMIUM_MODEL = "google/gemini-3.5-flash";
+const DEFAULT_PREMIUM_MODEL = "google/gemini-2.5-flash";
 
 const UPSTREAM_TIMEOUT_MS = 60_000;
 
@@ -224,7 +224,10 @@ export const handler: Handlers = {
           { status: 413, headers },
         );
       }
-      if (prompt !== undefined && (typeof prompt !== "string" || prompt.length > MAX_PROMPT_CHARS)) {
+      if (
+        prompt !== undefined &&
+        (typeof prompt !== "string" || prompt.length > MAX_PROMPT_CHARS)
+      ) {
         return new Response(
           JSON.stringify({ error: "Prompt too long" }),
           { status: 400, headers },
@@ -260,7 +263,8 @@ export const handler: Handlers = {
         if (globalCount > GLOBAL_FREE_DAILY_LIMIT) {
           return new Response(
             JSON.stringify({
-              error: "Daily free transcription quota reached. Please try again tomorrow.",
+              error:
+                "Daily free transcription quota reached. Please try again tomorrow.",
             }),
             { status: 429, headers },
           );

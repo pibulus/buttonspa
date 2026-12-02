@@ -5,6 +5,171 @@
 
 export type ButtonTheme = "minimal" | "warm" | "professional" | "lush";
 export type ColorIntensity = "pastel" | "neon";
+export type ButtonActionMode = "voice" | "webhook" | "log" | "link";
+export type OutputFormat = "text" | "list" | "sections";
+
+export interface ButtonActionConfig {
+  mode: ButtonActionMode;
+  // Voice mode
+  customPrompt?: string;
+  format?: OutputFormat;
+  // Webhook mode
+  webhookUrl?: string;
+  webhookMethod?: "POST" | "GET";
+  webhookInput?: "none" | "note";
+  webhookPayload?: string;
+  webhookNeedsAuth?: boolean;
+  webhookNoCors?: boolean;
+  // Local tap logger / counter mode
+  logUnit?: string;
+  logWithNote?: boolean;
+  // Shortcut / deep-link skin mode
+  linkUrl?: string;
+  linkNewTab?: boolean;
+}
+
+export const defaultActionConfig: ButtonActionConfig = {
+  mode: "voice",
+  customPrompt: "",
+  format: "text",
+  webhookUrl: "",
+  webhookMethod: "POST",
+  webhookInput: "none",
+  webhookPayload: "",
+  webhookNeedsAuth: false,
+  webhookNoCors: false,
+  logUnit: "tap",
+  logWithNote: false,
+  linkUrl: "",
+  linkNewTab: true,
+};
+
+const SAFE_LINK_PROTOCOLS = new Set([
+  "https:",
+  "http:",
+  "shortcuts:",
+  "mailto:",
+  "tel:",
+  "sms:",
+]);
+
+/** Validates an HTTP(S) webhook URL and rejects embedded credentials. */
+export function sanitizeWebhookUrl(raw: string | undefined): string {
+  const trimmed = String(raw || "").trim().slice(0, 600);
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return "";
+    }
+    if (parsed.username || parsed.password) {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+/** Validates a safe deep-link / shortcut / web URL (blocks javascript:, data:, etc.). */
+export function sanitizeActionLinkUrl(raw: string | undefined): string {
+  const trimmed = String(raw || "").trim().slice(0, 600);
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (!SAFE_LINK_PROTOCOLS.has(parsed.protocol)) {
+      return "";
+    }
+    return trimmed;
+  } catch {
+    return "";
+  }
+}
+
+/** Resolves effective ButtonActionConfig with legacy `api` fallback. */
+export function resolveButtonAction(
+  customization: ButtonCustomization,
+): ButtonActionConfig {
+  const raw = customization.action;
+  const mode: ButtonActionMode =
+    raw?.mode === "webhook" || raw?.mode === "log" || raw?.mode === "link"
+      ? raw.mode
+      : "voice";
+  const formatRaw = raw?.format ?? customization.api?.format;
+  const format: OutputFormat = formatRaw === "list" || formatRaw === "sections"
+    ? formatRaw
+    : "text";
+  return {
+    ...defaultActionConfig,
+    ...raw,
+    mode,
+    customPrompt: raw?.customPrompt ?? customization.api?.customPrompt ?? "",
+    format,
+  };
+}
+
+/** Strips unused mode fields so hosted `/b/[id]` URLs & QR codes stay compact. */
+export function compactCustomizationForExport(
+  customization: ButtonCustomization,
+): ButtonCustomization {
+  const resolved = resolveButtonAction(customization);
+  let action: ButtonActionConfig;
+  let api: ButtonCustomization["api"];
+
+  switch (resolved.mode) {
+    case "webhook":
+      action = {
+        mode: "webhook",
+        webhookUrl: sanitizeWebhookUrl(resolved.webhookUrl),
+        webhookMethod: resolved.webhookMethod === "GET" ? "GET" : "POST",
+        webhookInput: resolved.webhookInput === "note" ? "note" : "none",
+        ...(resolved.webhookPayload?.trim()
+          ? { webhookPayload: resolved.webhookPayload.trim().slice(0, 1000) }
+          : {}),
+        ...(resolved.webhookNeedsAuth ? { webhookNeedsAuth: true } : {}),
+        ...(resolved.webhookNoCors ? { webhookNoCors: true } : {}),
+      };
+      break;
+    case "log":
+      action = {
+        mode: "log",
+        logUnit: (resolved.logUnit || "tap").trim().slice(0, 40) || "tap",
+        ...(resolved.logWithNote ? { logWithNote: true } : {}),
+      };
+      break;
+    case "link":
+      action = {
+        mode: "link",
+        linkUrl: sanitizeActionLinkUrl(resolved.linkUrl),
+        ...(resolved.linkNewTab === false ? { linkNewTab: false } : {}),
+      };
+      break;
+    case "voice":
+    default: {
+      const prompt = (resolved.customPrompt || "").trim().slice(0, 2000);
+      action = {
+        mode: "voice",
+        ...(prompt ? { customPrompt: prompt } : {}),
+        ...(resolved.format && resolved.format !== "text"
+          ? { format: resolved.format }
+          : {}),
+      };
+      if (prompt) {
+        api = {
+          customPrompt: prompt,
+          format: resolved.format || "text",
+        };
+      }
+      break;
+    }
+  }
+
+  return {
+    ...customization,
+    action,
+    ...(api ? { api } : { api: undefined }),
+  };
+}
 
 // Smart contrast utility - determines if a color is light or dark
 export function getSmartTextColor(backgroundColor: string): "black" | "white" {
@@ -84,13 +249,16 @@ export interface ButtonCustomization {
     keepSize: boolean; // Prevent layout shift
   };
 
-  // API Configuration
+  // Action configuration (voice, webhook, log, link)
+  action?: ButtonActionConfig;
+
+  // Legacy API Configuration (kept for backward-compatible /b/[id] links)
   api?: {
     customPrompt: string;
     // Output shape the exported button requests from /api/transcribe so it
     // can render checklists/sections instead of a flat blob. Rides along
     // with customPrompt through the whole export chain.
-    format?: "text" | "list" | "sections";
+    format?: OutputFormat;
   };
 }
 

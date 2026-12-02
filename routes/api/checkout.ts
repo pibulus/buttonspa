@@ -44,12 +44,20 @@ export const handler: Handlers = {
       );
     }
     const remoteHost = ctx.remoteAddr?.hostname;
-    const isLoopback = !remoteHost || remoteHost === "127.0.0.1" || remoteHost === "::1";
-    const ip = (isLoopback && (req.headers.get("cf-connecting-ip")?.trim() || req.headers.get("x-real-ip")?.trim())) || remoteHost || "unknown";
+    const isLoopback = !remoteHost || remoteHost === "127.0.0.1" ||
+      remoteHost === "::1";
+    const ip = (isLoopback &&
+      (req.headers.get("cf-connecting-ip")?.trim() ||
+        req.headers.get("x-real-ip")?.trim())) || remoteHost || "unknown";
     if (!checkCheckoutRate(ip)) {
       return new Response(
-        JSON.stringify({ error: "Too many checkout requests. Please wait a few minutes." }),
-        { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "600" } },
+        JSON.stringify({
+          error: "Too many checkout requests. Please wait a few minutes.",
+        }),
+        {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "600" },
+        },
       );
     }
 

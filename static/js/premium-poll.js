@@ -26,8 +26,7 @@
         localStorage.setItem("buttonspa-premium-token", data.premiumToken);
         if (h1) h1.textContent = "Premium unlocked.";
         if (p) {
-          p.textContent =
-            "Unlimited runs active. Every button is wide open.";
+          p.textContent = "Unlimited runs active. Every button is wide open.";
         }
         if (spinner) spinner.style.display = "none";
         setTimeout(() => {

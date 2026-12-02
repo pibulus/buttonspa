@@ -1,5 +1,11 @@
 import { signal } from "@preact/signals";
-import { ButtonCustomization } from "../../types/customization.ts";
+import {
+  ButtonCustomization,
+  compactCustomizationForExport,
+  resolveButtonAction,
+  sanitizeActionLinkUrl,
+  sanitizeWebhookUrl,
+} from "../../types/customization.ts";
 import { ButtonExporter } from "../../utils/export/ButtonExporter.ts";
 import { toast } from "../Toast.tsx";
 import { playSound } from "../../utils/audio/soundMapping.ts";
@@ -9,31 +15,43 @@ import { encodeHostedButtonConfig } from "../../utils/export/hostedConfigCodec.t
 
 interface ShipPanelProps {
   customization: ButtonCustomization;
-  customPromptValue?: string;
-  customFormatValue?: "text" | "list" | "sections";
 }
 
-// State for PWA share modal
 const showPWAModal = signal(false);
 
-export default function ShipPanel(
-  {
-    customization,
-    customPromptValue = "",
-    customFormatValue = "text",
-  }: ShipPanelProps,
-) {
-  const exportCustomization = customPromptValue.trim()
-    ? {
-      ...customization,
-      api: {
-        customPrompt: customPromptValue.trim(),
-        format: customFormatValue,
-      },
+export default function ShipPanel({ customization }: ShipPanelProps) {
+  const action = resolveButtonAction(customization);
+  const exportCustomization = compactCustomizationForExport(customization);
+
+  const validateReady = (): string | null => {
+    if (action.mode === "webhook" && !sanitizeWebhookUrl(action.webhookUrl)) {
+      return "Add a valid http(s) webhook URL in Action first.";
     }
-    : customization;
+    if (action.mode === "link" && !sanitizeActionLinkUrl(action.linkUrl)) {
+      return "Add a valid link or shortcut URL in Action first.";
+    }
+    return null;
+  };
+
+  const handleOpenPWA = () => {
+    const issue = validateReady();
+    if (issue) {
+      toast.error(issue);
+      playSound.error();
+      return;
+    }
+    playSound.primaryClick();
+    showPWAModal.value = true;
+  };
 
   const handleExport = async (type: "html" | "share") => {
+    const issue = validateReady();
+    if (issue) {
+      toast.error(issue);
+      playSound.error();
+      return;
+    }
+
     const exporter = new ButtonExporter();
 
     try {
@@ -41,9 +59,9 @@ export default function ShipPanel(
       hapticService.buttonPress();
 
       if (type === "html") {
-        const result = await exporter.generateHTML(exportCustomization, {
-          includeAI: true,
-          customPrompt: customPromptValue,
+        const result = exporter.generateHTML(exportCustomization, {
+          includeAI: action.mode === "voice",
+          customPrompt: action.customPrompt,
         });
         const blob = new Blob([result.html], { type: "text/html" });
         const url = URL.createObjectURL(blob);
@@ -52,13 +70,13 @@ export default function ShipPanel(
         a.download = result.filename;
         a.click();
         URL.revokeObjectURL(url);
-        toast.success("HTML exported");
+        toast.success("Standalone HTML downloaded");
       } else if (type === "share") {
         const shareUrl = `${globalThis.location.origin}/b/${
           encodeHostedButtonConfig(exportCustomization)
         }`;
         await navigator.clipboard.writeText(shareUrl);
-        toast.success("Design link copied");
+        toast.success("Tiny app link copied");
       }
 
       playSound.success();
@@ -71,21 +89,17 @@ export default function ShipPanel(
   };
 
   return (
-    <div class="space-y-2">
+    <div class="space-y-3">
       <div>
-        <h4 class="text-lg font-black text-gray-900 mb-2">Ship Your Button</h4>
+        <h4 class="text-lg font-black text-gray-900 mb-1">Ship Your Button</h4>
         <p class="text-sm text-gray-600 mb-3">
-          Turn this design into a link, a phone app, or a standalone file.
+          Turn this button into a home-screen app, a link, or a single HTML
+          file.
         </p>
 
-        {/* Export Buttons */}
         <div class="space-y-2">
-          {/* Save to Phone Button */}
           <button
-            onClick={() => {
-              playSound.primaryClick();
-              showPWAModal.value = true;
-            }}
+            onClick={handleOpenPWA}
             onMouseEnter={() => playSound.hover()}
             type="button"
             class="w-full h-12 px-6 rounded-2xl border-2 font-bold text-sm transition-all hover:shadow-md active:scale-95 bg-yellow-200 hover:bg-yellow-300 text-black"
@@ -107,7 +121,7 @@ export default function ShipPanel(
               boxShadow: "4px 4px 0px rgba(0,0,0,0.85)",
             }}
           >
-            Copy link
+            Copy app link
           </button>
 
           <button
@@ -120,48 +134,34 @@ export default function ShipPanel(
               boxShadow: "4px 4px 0px rgba(0,0,0,0.85)",
             }}
           >
-            Export code
+            Download standalone HTML
           </button>
-
-          {
-            /* COMMENTED OUT: PWA ZIP Export - not useful for most users
-          <button
-            onClick={() => handleExport("pwa")}
-            onMouseEnter={() => playSound.hover()}
-            type="button"
-            class="w-full h-12 px-6 rounded-2xl border-2 font-bold text-sm transition-all hover:shadow-md active:scale-95 bg-yellow-200 hover:bg-yellow-300 text-black"
-            style={{
-              borderColor: "rgba(0,0,0,0.85)",
-              boxShadow: "4px 4px 0px rgba(0,0,0,0.85)",
-            }}
-          >
-            📦 Export PWA (ZIP)
-          </button>
-          */
-          }
         </div>
       </div>
 
-      {/* Export Info - More compact and friendly */}
-      <div class="mt-2 p-2 bg-yellow-50 rounded-xl border-2 border-yellow-300">
-        <h5 class="font-bold text-xs mb-1">Best exits</h5>
-        <ul class="text-xs sm:text-sm space-y-1 text-gray-700">
-          <li>
-            • <strong>Tiny app</strong> - home screen button with its own icon
-          </li>
-          <li>
-            • <strong>Design link</strong> - send the editable button
-          </li>
-          <li>
-            • <strong>HTML</strong> - drop it into a site
-          </li>
-          <li class="text-green-700 font-bold">
-            No API key needed — exports call ButtonSpa, not you
-          </li>
-        </ul>
+      <div class="p-3 bg-yellow-50 rounded-xl border-2 border-yellow-300 text-xs sm:text-sm space-y-1.5 text-gray-800">
+        <h5 class="font-black text-xs uppercase tracking-wide text-black/75">
+          How it runs
+        </h5>
+        {action.mode === "voice"
+          ? (
+            <p class="font-medium leading-snug">
+              <strong>Save to phone</strong>{" "}
+              runs zero-key via ButtonSpa (20/day free).{" "}
+              <strong>Standalone HTML</strong>{" "}
+              works anywhere using your own OpenRouter key stored locally in the
+              browser.
+            </p>
+          )
+          : (
+            <p class="font-medium leading-snug text-emerald-900">
+              <strong>100% self-contained.</strong>{" "}
+              Works as a phone app or dropped onto any static site with zero
+              ButtonSpa server needed.
+            </p>
+          )}
       </div>
 
-      {/* PWA Share Modal */}
       <PWAShareModal
         isOpen={showPWAModal.value}
         onClose={() => showPWAModal.value = false}

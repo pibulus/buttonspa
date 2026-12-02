@@ -17,11 +17,12 @@ export const handler: Handlers = {
       return new Response("Invalid button configuration", { status: 404 });
     }
 
-    const { exporter, appName } = hostedButton;
+    const { exporter, appName, customization } = hostedButton;
     const paths = getHostedPwaAssetPaths(id);
+    const isVoice = !customization.action ||
+      customization.action.mode === "voice";
     const html = exporter.generatePWAHTML(appName, {
-      includeAI: true, // Always include AI for now
-      apiKey: "", // User will enter their own key
+      includeAI: isVoice,
       manifestPath: paths.manifest,
       serviceWorkerPath: paths.serviceWorker,
       icon192Path: paths.icon192,

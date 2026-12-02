@@ -30,7 +30,10 @@ export default function Home() {
         />
         <meta property="og:type" content="website" />
         <meta property="og:url" content="https://buttonspa.app/" />
-        <meta property="og:image" content="https://buttonspa.app/og-image.png" />
+        <meta
+          property="og:image"
+          content="https://buttonspa.app/og-image.png"
+        />
         <link rel="canonical" href="https://buttonspa.app/" />
 
         {/* Twitter Card */}
@@ -43,7 +46,10 @@ export default function Home() {
           name="twitter:description"
           content={BRAND_OG_DESCRIPTION}
         />
-        <meta name="twitter:image" content="https://buttonspa.app/og-image.png" />
+        <meta
+          name="twitter:image"
+          content="https://buttonspa.app/og-image.png"
+        />
 
         {/* Fonts */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -81,12 +87,12 @@ export default function Home() {
               "priceCurrency": "USD",
             },
             "featureList": [
-              "Buttons that do useful things",
-              "Ready-made outputs like diaries, recipes, and notes",
-              "Voice transcription starter button",
-              "Shareable button links",
-              "Home screen install for iPhone and Android",
-              "Standalone HTML export",
+              "Voice-to-structured-output pocket buttons",
+              "One-tap HTTP webhook triggers (n8n, Home Assistant, Discord, ntfy)",
+              "Offline tap logger and daily counter with CSV export",
+              "Custom home-screen icons for URLs and iOS Shortcuts",
+              "Home screen PWA install with bespoke generated app icons",
+              "Self-contained standalone HTML export",
               BRAND_SHORT_DESCRIPTION,
             ],
             "browserRequirements":

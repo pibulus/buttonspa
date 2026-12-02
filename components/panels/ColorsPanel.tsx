@@ -134,7 +134,9 @@ export default function ColorsPanel({
           <button
             type="button"
             key={index}
-            aria-label={`${colorModes[colorMode.value].name} color swatch ${index + 1}`}
+            aria-label={`${colorModes[colorMode.value].name} color swatch ${
+              index + 1
+            }`}
             aria-pressed={colorModes[colorMode.value].fillType === "solid"
               ? customization.appearance.solidColor === color
               : customization.appearance.gradient.start ===

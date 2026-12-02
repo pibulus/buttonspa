@@ -9,7 +9,8 @@ const BAD_BOT_RE =
 const PROBE_PATH_RE =
   /^\/(?:wp-admin|wp-login|wp-content|wp-includes|xmlrpc\.php|wp-json|wordpress|phpmyadmin|pma|adminer|cgi-bin|boaform|vendor\/phpunit|actuator|solr|telescope|elfinder|fckeditor|\.(?:env|git|svn|hg|aws|ssh|htaccess|htpasswd|ds_store))|\.(?:php|phtml|asp|aspx|jsp|jspx|cgi|sql|bak|old|orig|swp)$/i;
 
-const NOINDEX_RE = /^\/(?:api|b|premium|button-lab|sound-demo|version\.json)(?:\/|$)/;
+const NOINDEX_RE =
+  /^\/(?:api|b|premium|button-lab|sound-demo|version\.json)(?:\/|$)/;
 
 export async function handler(req: Request, ctx: FreshContext) {
   const url = new URL(req.url);
@@ -17,7 +18,11 @@ export async function handler(req: Request, ctx: FreshContext) {
   const host = (req.headers.get("host") ?? url.host).toLowerCase();
   const isLocal = host.startsWith("127.0.0.1") || host.startsWith("localhost");
 
-  if (!isLocal && (req.headers.get("x-forwarded-proto") === "http" || host === "www.buttonspa.app")) {
+  if (
+    !isLocal &&
+    (req.headers.get("x-forwarded-proto") === "http" ||
+      host === "www.buttonspa.app")
+  ) {
     const targetHost = host === "www.buttonspa.app" ? "buttonspa.app" : host;
     return new Response(null, {
       status: 301,
@@ -39,7 +44,10 @@ export async function handler(req: Request, ctx: FreshContext) {
     });
   }
 
-  if (path !== "/robots.txt" && path !== "/sitemap.xml" && !path.startsWith("/.well-known/")) {
+  if (
+    path !== "/robots.txt" && path !== "/sitemap.xml" &&
+    !path.startsWith("/.well-known/")
+  ) {
     const ua = req.headers.get("user-agent") ?? "";
     if (ua && !GOOD_BOT_RE.test(ua) && BAD_BOT_RE.test(ua)) {
       return new Response("Forbidden", {
@@ -55,11 +63,17 @@ export async function handler(req: Request, ctx: FreshContext) {
   }
 
   const resp = await ctx.next();
-  resp.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  resp.headers.set(
+    "Strict-Transport-Security",
+    "max-age=31536000; includeSubDomains",
+  );
   resp.headers.set("X-Content-Type-Options", "nosniff");
   resp.headers.set("X-Frame-Options", "DENY");
   resp.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  resp.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  resp.headers.set(
+    "Permissions-Policy",
+    "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
+  );
 
   if (NOINDEX_RE.test(path)) {
     resp.headers.set("X-Robots-Tag", "noindex, nofollow");
