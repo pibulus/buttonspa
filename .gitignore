@@ -15,3 +15,11 @@ remote/
 _fresh/
 *.cache
 *_cache_*
+
+# Local agent & ops notes (untracked on GitHub)
+.claude
+.claudeignore
+CLAUDE.md
+GLOSSARY.md
+TINKER.md
+.launch-hints.yaml
